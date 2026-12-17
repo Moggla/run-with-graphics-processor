@@ -5,6 +5,7 @@ Restores the old [**"Run with graphics processor"**](https://nvidia.custhelp.com
 ## Components
 
 - **[`GpuLauncher/`](GpuLauncher/GpuLauncher.cs)**: standalone CLI tool. `GpuLauncher.exe nvidia|integrated <program.exe> [args...]` starts the target with `SHIM_MCCOMPAT`/`SHIM_RENDERING_MODE` set only in its own environment.
+- **[`NvRun/`](NvRun/nvrun.cs)** (opt-in, `-Cli`): terminal command, see [Terminal usage](#terminal-usage).
 - **Classic menu entry** (registered by default): a plain `HKCU\Software\Classes\exefile\shell` verb that calls `GpuLauncher.exe`. Shows under "Show more options" for `.exe` files and, thanks to Explorer's shortcut-verb merging, for shortcuts pointing at one too.
 - **[`GpuContextMenu/`](GpuContextMenu/GpuContextMenuHandler.cs)** (opt-in, `-Win11Menu`): a COM server (`GpuContextMenuHandler.exe`) implementing `IExplorerCommand`, registered through a sparse-package manifest ([`AppxManifest.xml`](GpuContextMenu/AppxManifest.xml)) for `.exe` files and shortcuts. Shows the same entry directly in the new Windows 11 top-level context menu.
 
@@ -18,13 +19,28 @@ The COM interfaces (`IShellItem`, `IShellItemArray`, `IExplorerCommand`) are tak
 ## Build & install
 
 ```powershell
-.\build.ps1 build                  # compile both executables
+.\build.ps1 build                  # compile all executables
 .\build.ps1 register               # register the classic menu entry (no Developer Mode needed)
 .\build.ps1 register -Win11Menu    # also register the Windows 11 top-level menu entry (needs Developer Mode)
-.\build.ps1 unregister             # remove both entries again
+.\build.ps1 register -Cli          # also add the nvrun command to your user PATH
+.\build.ps1 unregister             # remove the menu entries and the PATH entry again
 .\build.ps1 clean                  # delete compiled .exe files
-.\build.ps1 all -Win11Menu         # build + register both entries
+.\build.ps1 all -Win11Menu -Cli    # build + register everything (both menu entries and nvrun)
 ```
+
+## Terminal usage
+
+After `.\build.ps1 all -Cli`, open a new terminal:
+
+```powershell
+nvrun code .
+nvrun python train.py
+nvrun "C:\Program Files\Some App\app.exe" --option
+```
+
+`nvrun` finds programs through `PATH` (including `.cmd` files such as VS Code's `code`) and keeps the current directory. It waits for console programs and returns their exit code; windowed programs start without blocking the terminal. PowerShell aliases and functions are not programs, so they don't work with it.
+
+**Close single-instance apps first.** If VS Code, a browser or a similar app is already running, `nvrun code .` only opens another window in the existing process, which stays on the GPU it started with.
 
 ## Sources
 

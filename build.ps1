@@ -1,7 +1,8 @@
 param(
     [ValidateSet("build", "register", "unregister", "clean", "all")]
     [string]$Target = "build",
-    [switch]$Win11Menu
+    [switch]$Win11Menu,
+    [switch]$Cli
 )
 
 $ErrorActionPreference = "Stop"
@@ -27,6 +28,11 @@ function Invoke-Build {
         /out:"$root\GpuContextMenu\GpuContextMenuHandler.exe" `
         "$root\GpuContextMenu\GpuContextMenuHandler.cs"
     if ($LASTEXITCODE -ne 0) { throw "Build failed: GpuContextMenuHandler.exe" }
+
+    & $csc /nologo /target:exe /platform:x64 `
+        /out:"$root\NvRun\nvrun.exe" `
+        "$root\NvRun\nvrun.cs"
+    if ($LASTEXITCODE -ne 0) { throw "Build failed: nvrun.exe" }
 
     Write-Output "Build OK."
 }
@@ -68,8 +74,50 @@ function Unregister-Win11Menu {
     Get-AppxPackage -Name $packageName | Remove-AppxPackage -ErrorAction SilentlyContinue
 }
 
+# Adds $Directory to the user PATH, or removes it with -Remove. Goes through the registry
+# because [Environment]::GetEnvironmentVariable would expand entries such as %USERPROFILE%.
+function Update-UserPath([string]$Directory, [switch]$Remove) {
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Environment", $true)
+    try {
+        $current = [string]$key.GetValue("Path", "", "DoNotExpandEnvironmentNames")
+        $present = ($current -split ";") -contains $Directory
+        if ($present -ne $Remove) { return }
+
+        if ($Remove) {
+            $new = ($current -split ";" | Where-Object { $_ -ne $Directory }) -join ";"
+        } elseif ($current) {
+            $new = $current.TrimEnd(";") + ";" + $Directory
+        } else {
+            $new = $Directory
+        }
+        $key.SetValue("Path", $new, "ExpandString")
+    } finally {
+        $key.Close()
+    }
+    # Deleting a nonexistent variable only notifies running programs of the change.
+    [Environment]::SetEnvironmentVariable("GpuLauncherPathRefresh", $null, "User")
+}
+
+function Register-Cli {
+    if (-not $Cli) {
+        Write-Output "Skipped: pass -Cli to also add the nvrun terminal command to your PATH."
+        return
+    }
+    if (-not (Test-Path "$root\NvRun\nvrun.exe")) {
+        throw "nvrun.exe not found. Run '.\build.ps1 build' first."
+    }
+
+    Update-UserPath "$root\NvRun"
+    Write-Output "nvrun added to your user PATH. Open a new terminal to use it."
+}
+
+function Unregister-Cli {
+    Update-UserPath "$root\NvRun" -Remove
+}
+
 function Invoke-Register {
     Register-ClassicMenu
+    Register-Cli
     Register-Win11Menu
 }
 
@@ -77,6 +125,7 @@ function Invoke-Unregister {
     Stop-RunningHandlers
     Unregister-ClassicMenu
     Unregister-Win11Menu
+    Unregister-Cli
     Write-Output "Unregistered."
 }
 
@@ -84,6 +133,7 @@ function Invoke-Clean {
     Stop-RunningHandlers
     Remove-Item "$root\GpuLauncher\GpuLauncher.exe" -ErrorAction SilentlyContinue
     Remove-Item "$root\GpuContextMenu\GpuContextMenuHandler.exe" -ErrorAction SilentlyContinue
+    Remove-Item "$root\NvRun\nvrun.exe" -ErrorAction SilentlyContinue
     Write-Output "Cleaned."
 }
 
